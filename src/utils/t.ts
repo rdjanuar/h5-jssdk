@@ -3,34 +3,83 @@ import { getStorage } from ".";
 import { getDictionary } from "./dictionary";
 import { parseIncomingParams } from "./parse";
 
+const INIT_LANG_TIMEOUT_MS = 1000;
+
 function normalizeLang(lang: unknown): string {
   if (typeof lang !== "string") return "id_ID";
 
-  const normalized = lang.trim().toLowerCase().replace("-", "_");
-  if (normalized === "en" || normalized === "en_us") return "en_US";
-  if (normalized === "id" || normalized === "in" || normalized === "id_id") return "id_ID";
+  const normalized = lang.trim().toLowerCase().replace(/-/g, "_");
+  if (normalized === "en" || normalized.startsWith("en_")) return "en_US";
+  if (
+    normalized === "id" ||
+    normalized === "in" ||
+    normalized.startsWith("id_") ||
+    normalized.startsWith("in_")
+  ) {
+    return "id_ID";
+  }
 
   return "id_ID";
 }
 
 export const storedLang = signal("id");
 let initPromise: Promise<string> | null = null;
+let hasResolvedLang = false;
 
-function updateStoredLang(val: string | null | undefined): string {
-  if (typeof val === "string" && val.trim()) {
-    storedLang.set(val);
+function extractLangString(val: unknown): string | null {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  if (val !== null && typeof val === "object") {
+    const record = val as Record<string, unknown>;
+    for (const field of ["lang", "language", "value", "data"]) {
+      const candidate = record[field];
+      if (typeof candidate === "string" && candidate.trim()) {
+        return candidate.trim();
+      }
+    }
+  }
+
+  return null;
+}
+
+function updateStoredLang(val: unknown): string {
+  const extracted = extractLangString(val);
+  if (extracted) {
+    hasResolvedLang = true;
+    storedLang.set(extracted);
   }
   return storedLang.get();
 }
 
 export function initLang(): Promise<string> {
+  if (hasResolvedLang) {
+    return Promise.resolve(storedLang.get());
+  }
+
   if (!initPromise) {
-    initPromise = getStorage<string>("lang", 300, (lateVal) => {
+    const currentPromise = getStorage<unknown>("lang", INIT_LANG_TIMEOUT_MS, (lateVal) => {
       updateStoredLang(lateVal);
     })
-      .then((val) => updateStoredLang(val))
-      .catch(() => storedLang.get());
+      .then((val) => {
+        const result = updateStoredLang(val);
+        if (!hasResolvedLang && initPromise === currentPromise) {
+          initPromise = null;
+        }
+        return result;
+      })
+      .catch(() => {
+        if (!hasResolvedLang && initPromise === currentPromise) {
+          initPromise = null;
+        }
+        return storedLang.get();
+      });
+
+    initPromise = currentPromise;
   }
+
   return initPromise;
 }
 

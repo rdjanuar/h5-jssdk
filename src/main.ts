@@ -6,7 +6,7 @@ import "./layouts/success-transaction";
 import "./layouts/success-binding";
 import "./layouts/failed-binding";
 import {
-  getAppId,
+  isInMiniAppContainer,
   isValidTransactionId,
   buildExistingMyTelkomselUrl,
   isValidRedirectPath,
@@ -122,7 +122,7 @@ export class AppRoot extends TwLitElement {
 
     const hasValidContext = isValidTransactionId(transactionId);
 
-    const appId = getAppId();
+    const inMiniApp = isInMiniAppContainer();
     const isBindingFlow = layoutParam === "binding";
 
     const statusParam = this.urlParams.get("status") || "success";
@@ -131,7 +131,7 @@ export class AppRoot extends TwLitElement {
     const isBindingFailed = isBindingFlow && statusParam === "error";
 
     // Handling auto Redirect
-    if (!appId) {
+    if (!inMiniApp) {
       if (payment === "mandiri") {
         window.history.replaceState(
           null,
@@ -204,7 +204,7 @@ export class AppRoot extends TwLitElement {
       this.redirectPath.startsWith("http://") || this.redirectPath.startsWith("https://");
 
     if (isFullUrl) {
-      if (!getAppId()) {
+      if (!isInMiniAppContainer()) {
         window.location.href = this.redirectPath;
         return;
       }
